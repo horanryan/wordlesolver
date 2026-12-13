@@ -24,6 +24,28 @@ const openResultsButton = document.querySelector("#open-results");
 const closeResultsButton = document.querySelector("#close-results");
 const sheetHeader = document.querySelector("#sheet-header");
 let toastTimer = null;
+const sideResults = document.querySelector("#side-results");
+const sheetBody = document.querySelector("#sheet-body");
+const resultsContent = document.querySelector("#results-content");
+const wideLayout = window.matchMedia("(orientation: landscape) and (min-width: 700px)");
+
+// On wide screens the results live beside the board; on phones they live in
+// the pull-up sheet. Move the same content between the two.
+function placeResults() {
+  if (wideLayout.matches) {
+    if (resultsSheet.open) {
+      resultsSheet.classList.remove("closing");
+      resultsSheet.close();
+    }
+
+    sideResults.append(resultsContent);
+  } else {
+    sheetBody.append(resultsContent);
+  }
+}
+
+wideLayout.addEventListener("change", placeResults);
+placeResults();
 const feedbackOrder = ["absent", "present", "correct"];
 const feedbackValues = {
   absent: 0,
@@ -804,7 +826,7 @@ recommendationsOutput.addEventListener("click", (event) => {
 });
 
 function openResults() {
-  if (resultsSheet.open) {
+  if (resultsSheet.open || wideLayout.matches) {
     return;
   }
 

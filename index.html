@@ -775,6 +775,84 @@
         }
       }
 
+      .side-results {
+        display: none;
+      }
+
+      /* Wide, short screens (iPhone Duo open, any phone turned sideways):
+         board on the left, everything else in a column on the right, and the
+         results always visible instead of in a sheet. */
+      @media (orientation: landscape) and (min-width: 700px) {
+        body {
+          display: grid;
+          position: relative;
+          grid-template-columns: minmax(0, 1fr) minmax(320px, 420px);
+          grid-template-rows: auto auto minmax(0, 1fr) auto;
+          grid-template-areas:
+            "header header"
+            "board card"
+            "board results"
+            "board keyboard";
+          column-gap: 24px;
+          padding-right: max(16px, env(safe-area-inset-right));
+          padding-left: max(16px, env(safe-area-inset-left));
+        }
+
+        .app-header {
+          grid-area: header;
+        }
+
+        main {
+          display: contents;
+        }
+
+        .board {
+          grid-area: board;
+          padding: 14px 0 max(14px, env(safe-area-inset-bottom));
+        }
+
+        .board-hint,
+        .results-link {
+          display: none !important;
+        }
+
+        .suggestions {
+          grid-area: card;
+          margin-top: 12px;
+        }
+
+        .suggestion-summary {
+          cursor: default;
+        }
+
+        .side-results {
+          grid-area: results;
+          display: flex;
+          min-height: 0;
+          margin-top: 10px;
+        }
+
+        .side-results .sheet-scroll {
+          width: 100%;
+          padding: 0 0 4px;
+        }
+
+        .side-results .results-panel {
+          border: 1px solid var(--divider);
+        }
+
+        .keyboard {
+          grid-area: keyboard;
+          width: 100%;
+          padding-right: 0;
+          padding-left: 0;
+        }
+
+        .toast {
+          grid-area: board;
+        }
+      }
+
       @media (prefers-reduced-motion: reduce) {
         *,
         *::before,
@@ -835,15 +913,16 @@
         </div>
       </div>
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      <aside class="side-results" id="side-results" aria-label="Results"></aside>
     </main>
     <dialog class="sheet" id="results-sheet" aria-labelledby="sheet-title">
-      <div class="sheet-body">
+      <div class="sheet-body" id="sheet-body">
         <div class="sheet-header" id="sheet-header">
           <span class="sheet-grabber" aria-hidden="true"></span>
           <h2 class="sheet-title" id="sheet-title">Results</h2>
           <button class="sheet-done" id="close-results" type="button">Done</button>
         </div>
-        <div class="sheet-scroll">
+        <div class="sheet-scroll" id="results-content">
           <section class="results-panel" aria-labelledby="recommendations-heading">
             <h3 class="results-heading" id="recommendations-heading">Top next guesses</h3>
             <div class="guess-recommendations" id="guess-recommendations"></div>
