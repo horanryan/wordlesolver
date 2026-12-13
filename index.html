@@ -8,7 +8,7 @@
     <meta name="description" content="A simple offline Wordle solver.">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Wordle Solver">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <title>Wordle Solver</title>
     <link rel="manifest" href="manifest.json">
     <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -53,6 +53,14 @@
         height: 100%;
         overflow: hidden;
         overscroll-behavior: none;
+      }
+
+      /* Home Screen apps on iOS can report a page height that leaves out the
+         status bar, which left an empty band under the keyboard. Adding the
+         top inset back makes the page reach the bottom of the screen. It's 0
+         in Safari, so the website itself is unaffected. */
+      html {
+        height: calc(100% + env(safe-area-inset-top));
       }
 
       body {
