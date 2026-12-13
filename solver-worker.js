@@ -357,7 +357,227 @@ function getBestExactGuess(guessesToScore, candidates) {
   }));
 }
 
-function getBestGuess(candidates, eligibleGuesses) {
+const MAX_GUESSES = 6;
+const ALL_GREEN = PARTITION_COUNT - 1;
+// In Hard Mode the lookahead starts from the second guess, because that's
+// where traps like _OWER get locked in, whatever the opening word was.
+const HARD_LOOKAHEAD_LIMIT = 400;
+// Normal Mode can always escape a trap with a free guess: it lost no games in
+// testing without the lookahead, and the search over all 12,930 guesses is
+// slow, so Normal Mode keeps the plain information ranking.
+const NORMAL_LOOKAHEAD_LIMIT = 0;
+// How many of the most informative guesses to play out at each step. Big
+// positions get a narrower first step to stay fast.
+const LOOKAHEAD_TOP_BEAM = 24;
+const LOOKAHEAD_TOP_BEAM_LARGE = 10;
+const LOOKAHEAD_BEAM = 8;
+
+function decodeFeedback(code) {
+  const feedback = new Array(5);
+
+  for (let index = 4; index >= 0; index -= 1) {
+    const value = code % 3;
+    feedback[index] = value === 2 ? "correct" : value === 1 ? "present" : "absent";
+    code = Math.floor(code / 3);
+  }
+
+  return feedback;
+}
+
+function partitionCandidates(guessIndex, candidates) {
+  const buckets = new Map();
+  const guessOffset = guessIndex * 5;
+
+  for (let index = 0; index < candidates.length; index += 1) {
+    const answerIndex = candidates[index];
+    const code = getFeedbackCode(answerLetters, answerIndex * 5, guessLetters, guessOffset);
+    const bucket = buckets.get(code);
+
+    if (bucket) {
+      bucket.push(answerIndex);
+    } else {
+      buckets.set(code, [answerIndex]);
+    }
+  }
+
+  return buckets;
+}
+
+function getInformationCost(guessIndex, candidates, counts) {
+  counts.fill(0);
+  const guessOffset = guessIndex * 5;
+
+  for (let index = 0; index < candidates.length; index += 1) {
+    counts[getFeedbackCode(answerLetters, candidates[index] * 5, guessLetters, guessOffset)] += 1;
+  }
+
+  let cost = 0;
+
+  for (let code = 0; code < PARTITION_COUNT; code += 1) {
+    const size = counts[code];
+
+    if (size > 1) {
+      cost += size * Math.log2(size);
+    }
+  }
+
+  return cost;
+}
+
+// The guesses worth playing out: the most informative ones, plus the most
+// informative possible answers (which can also win on the spot).
+function getLookaheadBeam(candidates, eligibleGuesses, beamSize) {
+  const counts = new Uint16Array(PARTITION_COUNT);
+  const candidateSet = new Set(candidates.map((index) => guessIndexByWord.get(answerWords[index])));
+  const scored = eligibleGuesses.map((guessIndex) => ({
+    guessIndex,
+    cost: getInformationCost(guessIndex, candidates, counts),
+    isCandidate: candidateSet.has(guessIndex)
+  }));
+
+  scored.sort((left, right) => {
+    return left.cost - right.cost || Number(right.isCandidate) - Number(left.isCandidate);
+  });
+
+  const beam = scored.slice(0, beamSize);
+  const answerGuesses = scored.filter((entry) => entry.isCandidate).slice(0, Math.ceil(beamSize / 2));
+
+  answerGuesses.forEach((entry) => {
+    if (!beam.includes(entry)) {
+      beam.push(entry);
+    }
+  });
+
+  return beam.map((entry) => entry.guessIndex);
+}
+
+function filterEligibleForClue(eligibleGuesses, guessIndex, code, memo) {
+  const key = `e|${eligibleGuesses.length}|${guessIndex}|${code}`;
+  const cached = memo.get(key);
+
+  if (cached) {
+    return cached;
+  }
+
+  const constraints = getHardModeConstraints([
+    { guess: guessWords[guessIndex], feedback: decodeFeedback(code) }
+  ]);
+  const filtered = eligibleGuesses.filter((index) => isValidHardModeGuess(index, constraints));
+  memo.set(key, filtered);
+  return filtered;
+}
+
+// Plays a guess out to the end. Returns how many of the candidates it could
+// lose, and the total guesses it needs across all of them (counting this one).
+function evaluateGuess(guessIndex, candidates, eligibleGuesses, guessesLeft, hardMode, memo, cutoff) {
+  let losses = 0;
+  let totalGuesses = 0;
+
+  for (const [code, bucket] of partitionCandidates(guessIndex, candidates)) {
+    if (code === ALL_GREEN) {
+      totalGuesses += 1;
+      continue;
+    }
+
+    const nextEligible = hardMode ? filterEligibleForClue(eligibleGuesses, guessIndex, code, memo) : eligibleGuesses;
+    const result = solvePosition(bucket, nextEligible, guessesLeft - 1, hardMode, memo);
+    losses += result.losses;
+    totalGuesses += result.totalGuesses + bucket.length;
+
+    if (cutoff && (losses > cutoff.losses || (losses === cutoff.losses && totalGuesses >= cutoff.totalGuesses))) {
+      return null;
+    }
+  }
+
+  return { losses, totalGuesses };
+}
+
+// The best this position can do with the guesses left: fewest possible losses
+// first, then fewest guesses on average.
+function solvePosition(candidates, eligibleGuesses, guessesLeft, hardMode, memo) {
+  const count = candidates.length;
+
+  if (guessesLeft <= 0) {
+    return { losses: count, totalGuesses: 0 };
+  }
+
+  if (count === 1) {
+    return { losses: 0, totalGuesses: 1 };
+  }
+
+  if (guessesLeft === 1) {
+    return { losses: count - 1, totalGuesses: 1 };
+  }
+
+  if (count === 2) {
+    return { losses: 0, totalGuesses: 3 };
+  }
+
+  const key = `${guessesLeft}|${eligibleGuesses.length}|${candidates.join(",")}`;
+  const cached = memo.get(key);
+
+  if (cached) {
+    return cached;
+  }
+
+  let best = null;
+
+  for (const guessIndex of getLookaheadBeam(candidates, eligibleGuesses, LOOKAHEAD_BEAM)) {
+    const result = evaluateGuess(guessIndex, candidates, eligibleGuesses, guessesLeft, hardMode, memo, best);
+
+    if (result) {
+      best = result;
+    }
+
+    if (best && best.losses === 0 && best.totalGuesses === 2 * count - 1) {
+      break;
+    }
+  }
+
+  memo.set(key, best);
+  return best;
+}
+
+function getPartitionStats(guessIndex, candidates) {
+  const counts = new Uint16Array(PARTITION_COUNT);
+  const cost = getInformationCost(guessIndex, candidates, counts);
+  let worstCase = 0;
+
+  for (let code = 0; code < PARTITION_COUNT; code += 1) {
+    worstCase = Math.max(worstCase, counts[code]);
+  }
+
+  return {
+    information: Math.log2(candidates.length) - cost / candidates.length,
+    worstCase
+  };
+}
+
+function getLookaheadGuesses(candidates, eligibleGuesses, guessesLeft, hardMode) {
+  const memo = new Map();
+  const ranked = [];
+
+  const beamSize = candidates.length > 60 ? LOOKAHEAD_TOP_BEAM_LARGE : LOOKAHEAD_TOP_BEAM;
+
+  for (const guessIndex of getLookaheadBeam(candidates, eligibleGuesses, beamSize)) {
+    const result = evaluateGuess(guessIndex, candidates, eligibleGuesses, guessesLeft, hardMode, memo, null);
+    ranked.push({ guessIndex, ...result });
+  }
+
+  ranked.sort((left, right) => {
+    return left.losses - right.losses ||
+      left.totalGuesses - right.totalGuesses ||
+      guessWords[left.guessIndex].localeCompare(guessWords[right.guessIndex]);
+  });
+
+  return ranked.slice(0, 3).map(({ guessIndex, losses }) => ({
+    word: guessWords[guessIndex],
+    ...getPartitionStats(guessIndex, candidates),
+    losses
+  }));
+}
+
+function getBestGuess(candidates, eligibleGuesses, options = {}) {
   if (!candidates.length || !eligibleGuesses.length) {
     return [];
   }
@@ -380,6 +600,14 @@ function getBestGuess(candidates, eligibleGuesses) {
     if (candidateGuesses.length) {
       return getBestExactGuess(candidateGuesses, candidates);
     }
+  }
+
+  // With few answers left, look ahead through the remaining guesses so the
+  // pick never walks into a trap it can't finish in time.
+  const guessesLeft = options.guessesLeft ?? MAX_GUESSES;
+  const lookaheadLimit = options.hardMode ? HARD_LOOKAHEAD_LIMIT : NORMAL_LOOKAHEAD_LIMIT;
+  if (candidates.length <= lookaheadLimit && guessesLeft >= 2) {
+    return getLookaheadGuesses(candidates, eligibleGuesses, guessesLeft, Boolean(options.hardMode));
   }
 
   // The opening position is the only one big enough to need the heuristic
@@ -408,7 +636,10 @@ function suggest(data) {
   const startedAt = performance.now();
   const candidates = getPossibleAnswerIndices(data.clues);
   const eligibleGuesses = getEligibleGuessIndices(data.clues, data.hardMode);
-  const suggestions = getBestGuess(candidates, eligibleGuesses);
+  const suggestions = getBestGuess(candidates, eligibleGuesses, {
+    hardMode: data.hardMode,
+    guessesLeft: MAX_GUESSES - data.clues.length
+  });
 
   self.postMessage({
     type: "suggestion",
