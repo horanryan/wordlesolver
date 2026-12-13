@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#121213" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#faf9f5" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#262624" media="(prefers-color-scheme: dark)">
     <meta name="description" content="A simple offline Wordle solver.">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Wordle Solver">
@@ -14,23 +14,32 @@
     <link rel="icon" href="icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <style>
+      /* Claude-style palette: warm ivory and charcoal neutrals, a clay accent,
+         and fully opaque colors throughout (no glass, blur or see-through
+         layers). Tile colors keep their Wordle meaning. */
       :root {
         color-scheme: light dark;
         font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
-        --page: #ffffff;
+        --page: #faf9f5;
         --surface: #ffffff;
-        --sheet: #f2f2f7;
-        --text: #000000;
-        --muted: #5a5a5a;
-        --border: #d3d6da;
-        --divider: #d3d6da;
-        --tile-filled: #878a8c;
-        --tile-absent: #787c7e;
-        --tile-present: #c9b458;
-        --tile-correct: #6aaa64;
-        --key: #d3d6da;
-        --key-text: #000000;
-        --focus: #346eb7;
+        --surface-pressed: #f0eee6;
+        --sheet: #f0eee6;
+        --text: #141413;
+        --muted: #73726c;
+        --border: #dedcd1;
+        --divider: #e8e6dc;
+        --accent: #d97757;
+        --accent-text: #ffffff;
+        --switch-off: #c2c0b6;
+        --tile-filled: #87867f;
+        --tile-absent: #87867f;
+        --tile-present: #c9a74a;
+        --tile-correct: #6a9a5b;
+        --key: #e8e6dc;
+        --key-text: #141413;
+        --toast-bg: #141413;
+        --toast-text: #faf9f5;
+        --focus: #d97757;
         --tile-gap: 5px;
         background: var(--page);
         color: var(--text);
@@ -118,9 +127,20 @@
         padding: 0 12px;
       }
 
+      /* iOS 26 blurs whatever sits just below the status bar in Home Screen
+         apps, and a page can't turn that off. In the Home Screen app, start
+         the header lower so only a plain band of background sits in that
+         zone. (Safari doesn't do this, so the website keeps its layout.) */
+      @media (display-mode: standalone) {
+        .app-header {
+          height: 94px;
+          padding-top: 44px;
+        }
+      }
+
       .wordmark {
         margin: 0;
-        font-family: Georgia, "Times New Roman", serif;
+        font-family: ui-serif, "New York", Georgia, "Times New Roman", serif;
         font-size: 26px;
         font-weight: 700;
         line-height: 1;
@@ -146,7 +166,6 @@
         padding: 0;
         background: transparent;
         color: var(--text);
-        transition: opacity 160ms ease;
       }
 
       .icon-button svg {
@@ -160,8 +179,7 @@
       }
 
       .icon-button:disabled {
-        opacity: 0;
-        pointer-events: none;
+        visibility: hidden;
       }
 
       .hard-toggle {
@@ -200,7 +218,7 @@
         position: absolute;
         inset: 0;
         border-radius: 999px;
-        background: #878a8c;
+        background: var(--switch-off);
         transition: background 160ms ease;
       }
 
@@ -213,12 +231,11 @@
         height: 21px;
         border-radius: 50%;
         background: #ffffff;
-        box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
         transition: transform 160ms ease;
       }
 
       .switch input:checked + .switch-track {
-        background: var(--tile-correct);
+        background: var(--accent);
       }
 
       .switch input:checked + .switch-track::after {
@@ -353,16 +370,16 @@
 
       .secondary-button:disabled {
         cursor: default;
-        opacity: 0.4;
+        color: var(--muted);
       }
 
       /* Suggestion card: tap it to open the results sheet. */
       .suggestions {
         flex: 0 0 auto;
         margin-top: 10px;
-        border: 1px solid var(--tile-correct);
-        border-left-width: 5px;
-        border-radius: 10px;
+        border: 1px solid var(--border);
+        border-left: 4px solid var(--accent);
+        border-radius: 12px;
         background: var(--surface);
       }
 
@@ -373,7 +390,7 @@
         row-gap: 2px;
         width: 100%;
         border: 0;
-        border-radius: 10px;
+        border-radius: 11px;
         padding: 10px 14px;
         background: transparent;
         color: var(--text);
@@ -381,7 +398,7 @@
       }
 
       .suggestion-summary:active {
-        background: color-mix(in srgb, var(--text) 5%, transparent);
+        background: var(--surface-pressed);
       }
 
       .suggestion-label {
@@ -394,7 +411,8 @@
 
       .best-guess {
         grid-row: span 2;
-        font-size: 26px;
+        font-family: ui-serif, "New York", Georgia, serif;
+        font-size: 28px;
         font-weight: 700;
         letter-spacing: 1px;
         text-transform: uppercase;
@@ -408,7 +426,7 @@
       .results-link {
         grid-column: 1 / -1;
         margin-top: 2px;
-        color: var(--tile-correct);
+        color: var(--accent);
         font-size: 12px;
         font-weight: 700;
       }
@@ -442,31 +460,31 @@
         text-transform: uppercase;
       }
 
-      /* Short status messages appear as a toast above the keyboard. */
+      /* Short status messages appear as a toast at the top of the board. */
       .toast {
         position: absolute;
+        top: 8px;
         left: 50%;
-        bottom: 12px;
         z-index: 5;
         max-width: 100%;
         border-radius: 999px;
         padding: 8px 14px;
-        background: var(--text);
-        color: var(--page);
+        background: var(--toast-bg);
+        color: var(--toast-text);
         font-size: 13px;
         font-weight: 600;
         line-height: 1.3;
         text-align: center;
-        box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
-        opacity: 0;
-        transform: translate(-50%, 8px);
-        transition: opacity 180ms ease, transform 180ms ease;
+        visibility: hidden;
+        transform: translate(-50%, -8px);
+        transition: transform 180ms ease, visibility 0s linear 180ms;
         pointer-events: none;
       }
 
       .toast.visible {
-        opacity: 1;
+        visibility: visible;
         transform: translate(-50%, 0);
+        transition: transform 180ms ease;
       }
 
       /* Results sheet: slides up from the bottom; only it scrolls. */
@@ -478,11 +496,11 @@
         max-height: min(78dvh, 680px);
         margin: 0 auto;
         border: 0;
-        border-radius: 14px 14px 0 0;
+        border-radius: 16px 16px 0 0;
         padding: 0;
         background: var(--sheet);
         color: var(--text);
-        box-shadow: 0 -8px 30px rgb(0 0 0 / 20%);
+        border-top: 1px solid var(--border);
         overflow: hidden;
       }
 
@@ -495,13 +513,10 @@
         animation: sheet-out 200ms ease-in forwards;
       }
 
+      /* No dimming layer behind the sheet: everything stays opaque. Tapping
+         outside the sheet still closes it. */
       .sheet::backdrop {
-        background: rgb(0 0 0 / 35%);
-        animation: fade-in 260ms ease;
-      }
-
-      .sheet.closing::backdrop {
-        animation: fade-out 200ms ease-in forwards;
+        background: none;
       }
 
       @keyframes sheet-in {
@@ -512,14 +527,6 @@
       @keyframes sheet-out {
         from { transform: translateY(var(--drag, 0px)); }
         to { transform: translateY(100%); }
-      }
-
-      @keyframes fade-in {
-        from { opacity: 0; }
-      }
-
-      @keyframes fade-out {
-        to { opacity: 0; }
       }
 
       .sheet-body {
@@ -553,7 +560,8 @@
       .sheet-title {
         grid-column: 2;
         margin: 0;
-        font-size: 16px;
+        font-family: ui-serif, "New York", Georgia, serif;
+        font-size: 18px;
         font-weight: 700;
       }
 
@@ -563,7 +571,7 @@
         border: 0;
         padding: 6px 0 6px 12px;
         background: transparent;
-        color: var(--tile-correct);
+        color: var(--accent);
         font-size: 16px;
         font-weight: 700;
       }
@@ -580,7 +588,8 @@
 
       .results-panel {
         min-width: 0;
-        border-radius: 10px;
+        border: 1px solid var(--divider);
+        border-radius: 12px;
         padding: 12px;
         background: var(--surface);
       }
@@ -614,7 +623,8 @@
       }
 
       .guess-recommendation:active {
-        border-color: var(--tile-correct);
+        border-color: var(--accent);
+        background: var(--surface-pressed);
       }
 
       .recommendation-rank {
@@ -622,9 +632,9 @@
         width: 20px;
         height: 20px;
         place-items: center;
-        border-radius: 4px;
-        background: var(--tile-correct);
-        color: #ffffff;
+        border-radius: 5px;
+        background: var(--accent);
+        color: var(--accent-text);
         font-size: 11px;
         font-weight: 700;
       }
@@ -724,7 +734,7 @@
       }
 
       .keyboard-key:active {
-        filter: brightness(0.9);
+        background: var(--border);
       }
 
       .keyboard-key[data-key="enter"] {
@@ -762,20 +772,26 @@
 
       @media (prefers-color-scheme: dark) {
         :root {
-          --page: #121213;
-          --surface: #1c1c1e;
-          --sheet: #121213;
-          --text: #ffffff;
-          --muted: #a8a8a8;
-          --border: #3a3a3c;
-          --divider: #3a3a3c;
-          --tile-filled: #565758;
-          --tile-absent: #3a3a3c;
-          --tile-present: #b59f3b;
-          --tile-correct: #538d4e;
-          --key: #818384;
-          --key-text: #ffffff;
-          --focus: #85b6f2;
+          --page: #262624;
+          --surface: #30302e;
+          --surface-pressed: #3a3a37;
+          --sheet: #1f1e1d;
+          --text: #faf9f5;
+          --muted: #a6a39a;
+          --border: #4a4945;
+          --divider: #3e3d3a;
+          --accent: #d97757;
+          --accent-text: #ffffff;
+          --switch-off: #5c5b56;
+          --tile-filled: #6b6a65;
+          --tile-absent: #4a4945;
+          --tile-present: #b8963f;
+          --tile-correct: #5f8a51;
+          --key: #5c5b56;
+          --key-text: #faf9f5;
+          --toast-bg: #faf9f5;
+          --toast-text: #141413;
+          --focus: #d97757;
         }
 
         .tile:not(.absent):not(.present):not(.correct) {

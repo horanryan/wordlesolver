@@ -1,4 +1,4 @@
-const CACHE_NAME = "wordle-solver-v36";
+const CACHE_NAME = "wordle-solver-v37";
 const APP_SHELL = [
   "./",
   "./index.html",
