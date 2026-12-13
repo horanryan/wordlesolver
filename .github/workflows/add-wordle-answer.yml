@@ -60,19 +60,42 @@ jobs:
           done
 
           if [[ ${#ADDED[@]} -eq 0 ]]; then
-            echo "Nothing new to add."
+            echo "Nothing new to add to answers.txt."
+          else
+            # Keep the list alphabetical, like the original file.
+            LC_ALL=C sort -u -o answers.txt answers.txt
+
+            # The service worker serves answers.txt cache-first, so bump its
+            # cache name or installed copies of the app would never see new words.
+            perl -pi -e 's/wordle-solver-v(\d+)/"wordle-solver-v".($1+1)/e' service-worker.js
+          fi
+
+          # today.json powers the app's "Reveal answer" button. Each answer is
+          # base64-encoded so it isn't readable at a glance. It holds yesterday,
+          # today and tomorrow (Eastern) because Wordle changes at each player's
+          # local midnight, so someone west or east of New York may be on a
+          # different day's puzzle. The app picks the entry for its own date.
+          ENTRIES=()
+          for OFFSET in -1 0 1; do
+            D=$(TZ=America/New_York date -d "$TODAY $OFFSET day" +%F)
+            W=$(curl -fsSL --retry 3 -A "Mozilla/5.0" \
+              "https://www.nytimes.com/svc/wordle/v2/${D}.json" \
+              | jq -r '.solution // empty' | tr '[:upper:]' '[:lower:]') || W=""
+            if [[ "$W" =~ ^[a-z]{5}$ ]]; then
+              ENTRIES+=("\"$D\":\"$(printf '%s' "$W" | base64)\"")
+            fi
+          done
+          printf '{"updated":"%s","answers":{%s}}\n' "$TODAY" "$(IFS=,; echo "${ENTRIES[*]}")" \
+            | jq . > today.json
+
+          if [[ -z "$(git status --porcelain answers.txt service-worker.js today.json)" ]]; then
+            echo "Nothing changed."
             exit 0
           fi
 
-          # Keep the list alphabetical, like the original file.
-          LC_ALL=C sort -u -o answers.txt answers.txt
-
-          # The service worker serves answers.txt cache-first, so bump its
-          # cache name or installed copies of the app would never see new words.
-          perl -pi -e 's/wordle-solver-v(\d+)/"wordle-solver-v".($1+1)/e' service-worker.js
-
           git config user.name "Ryan Horan"
           git config user.email "90365574+horanryan@users.noreply.github.com"
-          git add answers.txt service-worker.js
-          git commit -m "Add Wordle answer(s): ${ADDED[*]}"
+          git add answers.txt service-worker.js today.json
+          # No words in the message: it would spoil the day's answer.
+          git commit -m "Update Wordle answers for ${TODAY}"
           git push

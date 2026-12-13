@@ -11,6 +11,10 @@ const possibleAnswersOutput = document.querySelector("#possible-answers");
 const historyOutput = document.querySelector("#history");
 const keyboardKeys = Array.from(document.querySelectorAll(".keyboard-key"));
 const hardModeToggle = document.querySelector("#hard-mode-toggle");
+const revealPanel = document.querySelector("#reveal");
+const revealButton = document.querySelector("#reveal-button");
+const revealAnswerOutput = document.querySelector("#reveal-answer");
+const MAX_GUESSES = 6;
 const feedbackOrder = ["absent", "present", "correct"];
 const feedbackValues = {
   absent: 0,
@@ -53,7 +57,65 @@ function cacheSuggestion(signature, suggestion) {
   suggestionCache.set(signature, suggestion);
 }
 
+// Offer the reveal only when a loss is possible: one guess left and more than
+// one word still fits. With a single word left, the best guess already is it.
+function updateRevealOffer(possibleCount) {
+  const showOffer = submittedClues.length === MAX_GUESSES - 1 && possibleCount > 1;
+  revealPanel.hidden = !showOffer;
+  revealButton.hidden = false;
+  revealAnswerOutput.textContent = "";
+}
+
+function getLocalDateKey() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+async function revealAnswer() {
+  revealButton.disabled = true;
+  revealAnswerOutput.textContent = "Looking up today's answer…";
+
+  try {
+    const response = await fetch("today.json", { cache: "no-store" });
+
+    if (!response.ok) {
+      throw new Error("today.json unavailable");
+    }
+
+    const data = await response.json();
+    const encoded = data.answers && data.answers[getLocalDateKey()];
+
+    if (!encoded) {
+      revealAnswerOutput.textContent = "Today's answer isn't available yet. Try again in a few minutes.";
+      return;
+    }
+
+    const answer = atob(encoded).trim().toLowerCase();
+    const fitsClues = submittedClues.every((clue) => {
+      return getWordleFeedbackCode(answer, clue.guess) === encodeFeedback(clue.feedback);
+    });
+
+    revealAnswerOutput.replaceChildren("Today's answer: ");
+    const word = document.createElement("strong");
+    word.textContent = answer;
+    revealAnswerOutput.append(word);
+
+    if (!fitsClues) {
+      revealAnswerOutput.append(" (doesn't match your clues; check the tile colors)");
+    }
+
+    revealButton.hidden = true;
+  } catch {
+    revealAnswerOutput.textContent = "Couldn't load today's answer. Check your connection and try again.";
+  } finally {
+    revealButton.disabled = false;
+  }
+}
+
 function renderSuggestion(bestGuess, possibleCount, suggestions = [], answerPreview = []) {
+  updateRevealOffer(possibleCount);
   const modeLabel = hardModeToggle.checked ? " · Hard Mode" : "";
   const message = `${possibleCount.toLocaleString()} possible answer${possibleCount === 1 ? "" : "s"} remaining${modeLabel}.`;
   bestGuessOutput.textContent = bestGuess || "-----";
@@ -766,6 +828,8 @@ document.addEventListener("keydown", (event) => {
 guessInput.addEventListener("input", () => {
   updateGuess(guessInput.value);
 });
+
+revealButton.addEventListener("click", revealAnswer);
 
 undoButton.addEventListener("click", () => {
   if (!submittedClues.length) {

@@ -342,6 +342,32 @@
         font-size: 12px;
       }
 
+      .reveal {
+        grid-column: 1 / -1;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        margin-top: 10px;
+        border-top: 1px solid var(--divider);
+        padding-top: 10px;
+      }
+
+      .reveal[hidden] {
+        display: none;
+      }
+
+      .reveal-answer {
+        margin: 0;
+        font-size: 13px;
+      }
+
+      .reveal-answer strong {
+        font-size: 18px;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+      }
+
       .results-grid {
         display: grid;
         gap: 10px;
@@ -621,6 +647,10 @@
           <p class="suggestion-label">Best next guess</p>
           <p class="best-guess" id="best-guess">-----</p>
           <p class="candidate-count" id="candidate-count">No clues entered yet.</p>
+          <div class="reveal" id="reveal" hidden>
+            <button class="secondary-button" id="reveal-button" type="button">Reveal answer</button>
+            <p class="reveal-answer" id="reveal-answer" aria-live="polite"></p>
+          </div>
         </div>
         <div class="results-grid">
           <section class="results-panel" aria-labelledby="recommendations-heading">
