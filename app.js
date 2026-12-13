@@ -15,6 +15,15 @@ const revealPanel = document.querySelector("#reveal");
 const revealButton = document.querySelector("#reveal-button");
 const revealAnswerOutput = document.querySelector("#reveal-answer");
 const MAX_GUESSES = 6;
+const boardSection = document.querySelector("#board");
+const emptyRowsOutput = document.querySelector("#empty-rows");
+const boardHint = document.querySelector("#board-hint");
+const toastOutput = document.querySelector("#toast");
+const resultsSheet = document.querySelector("#results-sheet");
+const openResultsButton = document.querySelector("#open-results");
+const closeResultsButton = document.querySelector("#close-results");
+const sheetHeader = document.querySelector("#sheet-header");
+let toastTimer = null;
 const feedbackOrder = ["absent", "present", "correct"];
 const feedbackValues = {
   absent: 0,
@@ -235,9 +244,18 @@ function startSolverWorker() {
   }
 }
 
+function showToast(message) {
+  clearTimeout(toastTimer);
+  toastOutput.textContent = message;
+  toastOutput.classList.add("visible");
+  toastTimer = setTimeout(() => {
+    toastOutput.classList.remove("visible");
+  }, 2200);
+}
+
 function renderStatus(message) {
   if (message) {
-    statusOutput.textContent = message;
+    showToast(message);
     return;
   }
 
@@ -597,9 +615,34 @@ function getBestGuess(candidates) {
   return bestGuess ? bestGuess.word : "";
 }
 
+// The board always shows at least six rows, like the real game, so the
+// layout never jumps as clues are added.
+function renderEmptyRows() {
+  const totalRows = Math.max(MAX_GUESSES, submittedClues.length + 1);
+  const emptyCount = totalRows - submittedClues.length - 1;
+  boardSection.style.setProperty("--rows", String(totalRows));
+  emptyRowsOutput.replaceChildren();
+
+  for (let rowIndex = 0; rowIndex < emptyCount; rowIndex += 1) {
+    const row = document.createElement("div");
+    row.className = "empty-row";
+
+    for (let tileIndex = 0; tileIndex < 5; tileIndex += 1) {
+      const tile = document.createElement("span");
+      tile.className = "tile";
+      row.append(tile);
+    }
+
+    emptyRowsOutput.append(row);
+  }
+
+  boardHint.hidden = submittedClues.length > 0;
+}
+
 function renderHistory() {
   historyOutput.innerHTML = "";
   undoButton.disabled = submittedClues.length === 0;
+  renderEmptyRows();
 
   submittedClues.forEach((clue, clueIndex) => {
     const row = document.createElement("div");
@@ -756,8 +799,97 @@ recommendationsOutput.addEventListener("click", (event) => {
   }
 
   updateGuess(button.dataset.guess);
+  closeResults();
   guessBoxes.focus();
 });
+
+function openResults() {
+  if (resultsSheet.open) {
+    return;
+  }
+
+  resultsSheet.classList.remove("closing");
+  resultsSheet.style.removeProperty("--drag");
+  resultsSheet.style.transform = "";
+  resultsSheet.showModal();
+}
+
+function closeResults() {
+  if (!resultsSheet.open || resultsSheet.classList.contains("closing")) {
+    return;
+  }
+
+  resultsSheet.classList.add("closing");
+  resultsSheet.addEventListener("animationend", () => {
+    resultsSheet.classList.remove("closing");
+    resultsSheet.style.transform = "";
+    resultsSheet.close();
+  }, { once: true });
+}
+
+openResultsButton.addEventListener("click", openResults);
+closeResultsButton.addEventListener("click", closeResults);
+
+// Tapping the dimmed area outside the sheet closes it.
+resultsSheet.addEventListener("click", (event) => {
+  if (event.target === resultsSheet) {
+    closeResults();
+  }
+});
+
+// Escape closes with the same animation as the other ways out.
+resultsSheet.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeResults();
+});
+
+// Drag the sheet's header down to dismiss it, like an iOS sheet.
+let dragStartY = null;
+let dragOffset = 0;
+
+sheetHeader.addEventListener("pointerdown", (event) => {
+  if (event.target.closest("button")) {
+    return;
+  }
+
+  dragStartY = event.clientY;
+  dragOffset = 0;
+  sheetHeader.setPointerCapture(event.pointerId);
+  resultsSheet.style.animation = "none";
+});
+
+sheetHeader.addEventListener("pointermove", (event) => {
+  if (dragStartY === null) {
+    return;
+  }
+
+  dragOffset = Math.max(0, event.clientY - dragStartY);
+  resultsSheet.style.transform = `translateY(${dragOffset}px)`;
+});
+
+function endSheetDrag() {
+  if (dragStartY === null) {
+    return;
+  }
+
+  dragStartY = null;
+  resultsSheet.style.animation = "";
+
+  if (dragOffset > 90) {
+    resultsSheet.style.setProperty("--drag", `${dragOffset}px`);
+    resultsSheet.style.transform = "";
+    closeResults();
+  } else {
+    resultsSheet.style.transition = "transform 180ms ease";
+    resultsSheet.style.transform = "";
+    setTimeout(() => {
+      resultsSheet.style.transition = "";
+    }, 200);
+  }
+}
+
+sheetHeader.addEventListener("pointerup", endSheetDrag);
+sheetHeader.addEventListener("pointercancel", endSheetDrag);
 
 historyOutput.addEventListener("click", (event) => {
   const tile = event.target.closest(".history-row .tile");
@@ -803,7 +935,7 @@ keyboardKeys.forEach((key) => {
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.metaKey || event.ctrlKey || event.altKey) {
+  if (event.metaKey || event.ctrlKey || event.altKey || resultsSheet.open) {
     return;
   }
 
@@ -884,15 +1016,40 @@ try {
   hardModeToggle.checked = false;
 }
 
+renderEmptyRows();
 loadDictionaries();
 
 if ("serviceWorker" in navigator) {
+  // A new version installs in the background, but this page keeps running the
+  // old files until it reloads. When the new service worker takes control,
+  // reload once so the update shows up right away. (Skipped on the very first
+  // install, when there was no previous version.)
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let reloadingForUpdate = false;
+
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController || reloadingForUpdate) {
+      return;
+    }
+
+    reloadingForUpdate = true;
+    window.location.reload();
+  });
+
   window.addEventListener("load", () => {
     navigator.serviceWorker
       .register("service-worker.js")
-      .then(() => {
+      .then((registration) => {
         appState.offlineReady = true;
         renderStatus();
+
+        // A Home Screen app resumed from the background doesn't reload, so it
+        // would never check for updates. Check whenever it comes back.
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible") {
+            registration.update().catch(() => {});
+          }
+        });
       })
       .catch(() => {
         renderStatus("Offline support could not be installed.");
