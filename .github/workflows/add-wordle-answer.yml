@@ -1,0 +1,78 @@
+name: Add daily Wordle answer
+
+on:
+  schedule:
+    # GitHub cron runs in UTC. Two entries give 12:05 AM Eastern all year:
+    #   04:05 UTC = 12:05 AM EDT (summer), 05:05 UTC = 12:05 AM EST (winter).
+    # The off-season run just finds the word already present and does nothing.
+    - cron: "5 4 * * *"
+    - cron: "5 5 * * *"
+  workflow_dispatch:
+    inputs:
+      start_date:
+        description: "Optional backfill: add every answer from this date (YYYY-MM-DD) to today. Leave blank for today only."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wordle-answers
+  cancel-in-progress: false
+
+jobs:
+  add-answer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch answer(s) and add any that are missing
+        env:
+          START_DATE: ${{ github.event.inputs.start_date }}
+        run: |
+          set -euo pipefail
+          TODAY=$(TZ=America/New_York date +%F)
+          DAY="${START_DATE:-$TODAY}"
+          ADDED=()
+
+          while [[ ! "$DAY" > "$TODAY" ]]; do
+            WORD=$(curl -fsSL --retry 3 -A "Mozilla/5.0" \
+              "https://www.nytimes.com/svc/wordle/v2/${DAY}.json" \
+              | jq -r '.solution // empty' | tr '[:upper:]' '[:lower:]') || WORD=""
+
+            if [[ "$WORD" =~ ^[a-z]{5}$ ]]; then
+              if ! grep -qx "$WORD" answers.txt; then
+                printf '%s\n' "$WORD" >> answers.txt
+                ADDED+=("$WORD")
+                echo "$DAY: added '$WORD'"
+              else
+                echo "$DAY: '$WORD' already present"
+              fi
+            else
+              echo "$DAY: no valid answer returned"
+              # A missing answer for today is a real failure; for old dates, keep going.
+              [[ "$DAY" == "$TODAY" ]] && exit 1
+            fi
+
+            DAY=$(date -d "$DAY + 1 day" +%F)
+            [[ -n "$START_DATE" ]] && sleep 0.2
+          done
+
+          if [[ ${#ADDED[@]} -eq 0 ]]; then
+            echo "Nothing new to add."
+            exit 0
+          fi
+
+          # Keep the list alphabetical, like the original file.
+          LC_ALL=C sort -u -o answers.txt answers.txt
+
+          # The service worker serves answers.txt cache-first, so bump its
+          # cache name or installed copies of the app would never see new words.
+          perl -pi -e 's/wordle-solver-v(\d+)/"wordle-solver-v".($1+1)/e' service-worker.js
+
+          git config user.name "Ryan Horan"
+          git config user.email "90365574+horanryan@users.noreply.github.com"
+          git add answers.txt service-worker.js
+          git commit -m "Add Wordle answer(s): ${ADDED[*]}"
+          git push
