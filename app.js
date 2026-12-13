@@ -827,6 +827,14 @@ function closeResults() {
   }, { once: true });
 }
 
+// iOS can still rubber-band a page whose body doesn't scroll. Block touch
+// scrolling everywhere except inside the results sheet's own list.
+document.addEventListener("touchmove", (event) => {
+  if (!event.target.closest(".sheet-scroll")) {
+    event.preventDefault();
+  }
+}, { passive: false });
+
 openResultsButton.addEventListener("click", openResults);
 closeResultsButton.addEventListener("click", closeResults);
 

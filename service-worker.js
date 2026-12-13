@@ -1,4 +1,4 @@
-const CACHE_NAME = "wordle-solver-v34";
+const CACHE_NAME = "wordle-solver-v35";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -13,7 +13,12 @@ const APP_SHELL = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL))
+    // cache: "reload" skips the browser's HTTP cache. Without it, a new
+    // version could be installed with some stale files (GitHub Pages lets
+    // browsers keep files for 10 minutes), mixing old and new code.
+    caches.open(CACHE_NAME).then((cache) => {
+      return cache.addAll(APP_SHELL.map((url) => new Request(url, { cache: "reload" })));
+    })
   );
   self.skipWaiting();
 });
