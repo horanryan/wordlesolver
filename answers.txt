@@ -34,6 +34,7 @@ after
 again
 agape
 agate
+agave
 agent
 agile
 aging
@@ -587,6 +588,7 @@ dolly
 donor
 donut
 dopey
+dorky
 doubt
 dough
 dowdy
@@ -1443,6 +1445,7 @@ penal
 pence
 penne
 penny
+peony
 perch
 peril
 perky
@@ -1623,6 +1626,7 @@ reign
 relax
 relay
 relic
+remap
 remit
 remix
 renal
@@ -1772,6 +1776,7 @@ shark
 sharp
 shave
 shawl
+sheaf
 shear
 sheen
 sheep
@@ -2394,4 +2399,5 @@ young
 youth
 zebra
 zesty
+zilch
 zonal
